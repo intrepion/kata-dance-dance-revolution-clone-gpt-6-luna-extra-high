@@ -21,6 +21,10 @@ jobs:
       - run: npm run build
       - run: git diff --exit-code -- game.js
       - run: node --check game.js
+      - name: Install locked coverage tooling
+        run: npm ci --prefix coverage-tools --ignore-scripts
+      - name: Report authored game coverage
+        run: npm run --prefix coverage-tools report
       - run: node scripts/verify-arcade.mjs
       - run: npm install --prefix "$RUNNER_TEMP/arcade-ci" --no-save --package-lock=false --ignore-scripts playwright@1.64.1
       - run: |
