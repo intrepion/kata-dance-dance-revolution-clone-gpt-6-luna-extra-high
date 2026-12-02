@@ -1,0 +1,13 @@
+{
+  "name": "pulse-step-coverage-tools",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "report": "node --test game.test.cjs"
+  },
+  "devDependencies": {
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-instrument": "6.0.3",
+    "typescript": "5.9.3"
+  }
+}

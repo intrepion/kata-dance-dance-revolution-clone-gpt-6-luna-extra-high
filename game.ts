@@ -289,6 +289,10 @@
     $("countdown").classList.remove("hidden");
     $("countdown").textContent = "3";
     resetStats();
+    for (const note of chart) {
+      note.hit = false;
+      note.missed = false;
+    }
     createNotes();
     syncField();
     makeAudio();
