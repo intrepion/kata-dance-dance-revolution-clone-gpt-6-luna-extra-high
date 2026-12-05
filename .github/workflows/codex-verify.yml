@@ -24,7 +24,11 @@ jobs:
       - name: Install locked coverage tooling
         run: npm ci --prefix coverage-tools --ignore-scripts
       - name: Report authored game coverage
-        run: npm run --prefix coverage-tools report
+        run: |
+          suite=$(mktemp coverage-tools/.coverage-ci-XXXXXXXX.cjs)
+          trap 'rm -f -- "$suite"' EXIT
+          cat coverage-tools/game.test.cjs .github/coverage/keyboard-and-grades.cjs > "$suite"
+          node --test "$suite"
       - run: node scripts/verify-arcade.mjs
       - run: npm install --prefix "$RUNNER_TEMP/arcade-ci" --no-save --package-lock=false --ignore-scripts playwright@1.64.1
       - run: |
