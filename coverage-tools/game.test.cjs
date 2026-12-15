@@ -3,7 +3,7 @@ const {createInstrumenter}=require('istanbul-lib-instrument'),{createCoverageMap
 const src='game.ts',i=createInstrumenter({esModules:false,parserPlugins:['typescript']});
 const js=ts.transpileModule(i.instrumentSync(fs.readFileSync(require('node:path').join(__dirname,'..',src),'utf8'),src),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
 const map=JSON.parse(JSON.stringify(i.lastFileCoverage())),combined=createCoverageMap({});
-function fixture({audio=false,denied=false}={}){
+function fixture({audio=false,denied=false,saved='1000',hidden=false,missing,observeResize=false}={}){
   class N extends EventTarget{
     classes=new Set();dataset={};attrs={};children=[];clientHeight=500;
     style={setProperty(k,v){this[k]=v}};
@@ -13,8 +13,14 @@ function fixture({audio=false,denied=false}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new N());return nodes.get(id)};
   const collect=(k,n,attr,values)=>Array.from({length:n},(_,j)=>{const b=get(k+j);if(attr)b.dataset[attr]=values?values[j]:String(j);return b;});
   const selectors={'.lane':collect('lane',4),'.receptor':collect('receptor',4),'.chart-option':collect('opt',3,'difficulty',['basic','standard','expert']),'[data-touch-lane]':collect('touch',4,'touchLane')};
-  const doc=new N(),win=new N(),frames=new Map(),timers=new Map(),writes=[],osc=[];let handle=0,now=1000;
-  Object.assign(doc,{getElementById:get,querySelectorAll:x=>selectors[x],documentElement:new N(),createElement:()=>new N()});
+  const doc=new N(),win=new N(),frames=new Map(),timers=new Map(),writes=[],osc=[];
+  let handle=0,now=1000,resizeCallback,observed;
+  class FixtureResizeObserver {
+    constructor(cb){resizeCallback=cb;}
+    observe(node){observed=node;}
+  }
+  if(observeResize)win.ResizeObserver=FixtureResizeObserver;
+  Object.assign(doc,{hidden,getElementById:id=>id===missing?null:get(id),querySelectorAll:x=>selectors[x],documentElement:new N(),createElement:()=>new N()});
   const timer=(cb,ms,repeat)=>{const id=++handle;timers.set(id,{cb,ms,repeat,time:now+ms});return id};
   const start=(cb,ms)=>timer(cb,ms,false);
   win.setTimeout=start;
@@ -25,8 +31,16 @@ function fixture({audio=false,denied=false}={}){
     createBuffer(_n,count){return {getChannelData:()=>new Float32Array(count)}} createBufferSource(){return {connect:(x)=>x,start(){osc.push('noise')},stop(){}}}
     createBiquadFilter(){return {frequency:{},connect:(x)=>x}}
   };
-  const ctx=vm.createContext({window:win,document:doc,performance:{now:()=>now},localStorage:{getItem(){if(denied)throw Error('denied');return '1000'},setItem(k,v){if(denied)throw Error('denied');writes.push([k,v]);}},setInterval:(cb,ms)=>timer(cb,ms,true),clearInterval:id=>timers.delete(id),clearTimeout:id=>timers.delete(id),requestAnimationFrame:cb=>{const id=++handle;frames.set(id,cb);return id},cancelAnimationFrame:id=>frames.delete(id)});
-  const anchor=js.lastIndexOf("})();");assert.ok(anchor>0);vm.runInContext(js.slice(0,anchor)+"globalThis.observe=()=>({chart,state,songStart});"+js.slice(anchor),ctx);
+  const ctx=vm.createContext({window:win,document:doc,ResizeObserver:FixtureResizeObserver,performance:{now:()=>now},localStorage:{getItem(){if(denied)throw Error('denied');return saved},setItem(k,v){if(denied)throw Error('denied');writes.push([k,v]);}},setInterval:(cb,ms)=>timer(cb,ms,true),clearInterval:id=>timers.delete(id),clearTimeout:id=>timers.delete(id),requestAnimationFrame:cb=>{const id=++handle;frames.set(id,cb);return id},cancelAnimationFrame:id=>frames.delete(id)});
+  const anchor=js.lastIndexOf("})();");assert.ok(anchor>0);
+  const fixtureAccess=`
+    globalThis.observe=()=>({chart,state,songStart,audioContext});
+    globalThis.playFixtureTone=()=>tone(440,1,0.2);
+    globalThis.playFixtureDrum=()=>drum(1,"kick");
+    globalThis.clearFixtureNotes=()=>clearNotes();
+    globalThis.finishEmptyFixtureChart=()=>{chart=[];finishGame(false);};
+  `;
+  vm.runInContext(js.slice(0,anchor)+fixtureAccess+js.slice(anchor),ctx);
   function time(to,render=false){
     assert.ok(to>=now);
     while(true){
@@ -37,7 +51,13 @@ function fixture({audio=false,denied=false}={}){
     if(render){const pending=[...frames];frames.clear();for(const [,cb] of pending)cb(now);}
   }
   const emit=(who,type,props={})=>{const e=Object.assign(new Event(type,{cancelable:true}),props);who.dispatchEvent(e);return e};
-  return {get,doc,win,time,writes,osc,observe:ctx.observe,emit,key:(key,repeat=false)=>emit(doc,'keydown',{key,repeat}),
+  return {get,doc,win,time,writes,osc,observe:ctx.observe,emit,
+    nextFrame:()=>frames.values().next().value,
+    audioSchedule:()=>[...timers.values()].find(slot=>slot.repeat&&slot.ms===45)?.cb,
+    resize(node){assert.equal(node,observed);resizeCallback();},
+    fixtureTone:ctx.playFixtureTone,fixtureDrum:ctx.playFixtureDrum,
+    clearFixtureNotes:ctx.clearFixtureNotes,finishEmptyFixtureChart:ctx.finishEmptyFixtureChart,
+    key:(key,repeat=false)=>emit(doc,'keydown',{key,repeat}),
     click:id=>emit(get(id),'click'),start(){time(now+2531);assert.equal(ctx.observe().state,'playing')},
     record(){const data=JSON.parse(JSON.stringify(ctx.__coverage__));for(const k of ['statementMap','fnMap','branchMap'])assert.deepEqual(data[src][k],map[k]);combined.merge(data);}
   };

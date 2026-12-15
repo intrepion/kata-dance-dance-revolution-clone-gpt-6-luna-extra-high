@@ -55,3 +55,80 @@ test('result grades and performance feedback follow mixed judgment weights', () 
     f.record();
   }
 });
+
+
+test('missing markup and ResizeObserver exercise browser bootstrap boundaries', () => {
+  assert.throws(()=>fixture({missing:'playfield'}), /Missing element #playfield/);
+  const f=fixture({saved:null,hidden:true,observeResize:true});
+  assert.equal(f.get('best-score').textContent,'0000000');
+  const field=f.get('playfield');
+  field.clientHeight=420;
+  f.resize(field);
+  assert.equal(f.doc.documentElement.style['--hit-line'],'336px');
+  f.record();
+});
+
+test('audio ends even if the display stalls, and old callbacks ignore a pause', () => {
+  const f=fixture({audio:true});
+  f.click('resume-button');
+  f.click('start-button');
+  f.click('start-button'); // A queued duplicate must not restart countdown.
+  f.start();
+  const {songStart,audioContext}=f.observe();
+  const queuedFrame=f.nextFrame(),queuedAudio=f.audioSchedule();
+  assert.equal(typeof queuedFrame,'function');
+  assert.equal(typeof queuedAudio,'function');
+  f.key('Enter');
+  assert.equal(f.observe().state,'playing','Enter must not reset a live stage');
+  f.key('Escape');
+  const visibleScore=f.get('score').textContent,scheduled=f.osc.length;
+  queuedFrame();queuedAudio();
+  assert.equal(f.get('score').textContent,visibleScore);
+  assert.equal(f.osc.length,scheduled);
+  audioContext.state='suspended';
+  f.click('resume-button');
+  assert.equal(audioContext.state,'running');
+  f.time((songStart+30.3)*1000);
+  assert.equal(f.audioSchedule(),undefined,'scheduler stops without relying on animation frames');
+  f.time((songStart+30.3)*1000,true);
+  assert.equal(f.observe().state,'finished');
+  f.key('Enter');
+  assert.equal(f.observe().state,'countdown');
+  const noteNode=f.get('lane'+f.observe().chart[0].lane).children.at(-1);
+  assert.ok(parseFloat(noteNode.style['--note-phase-delay']) < -f.observe().chart[0].time);
+  f.record();
+});
+
+test('sound helpers are silent without audio and use a default sine with audio', () => {
+  const mute=fixture();
+  mute.fixtureTone(); mute.fixtureDrum();
+  assert.deepEqual(mute.osc,[]);
+  mute.record();
+  const sound=fixture({audio:true});
+  sound.key('Enter');
+  sound.fixtureTone();
+  assert.equal(sound.osc.at(-1),'sine');
+  sound.record();
+});
+
+test('a zero-height field remeasures and judgments survive absent visual notes', () => {
+  const f=fixture();
+  f.get('playfield').clientHeight=0;
+  f.click('start-button'); f.start();
+  const {chart,songStart}=f.observe();
+  f.get('playfield').clientHeight=300;
+  f.time((songStart+0.4)*1000,true);
+  assert.equal(f.doc.documentElement.style['--hit-line'],'240px');
+  f.clearFixtureNotes();
+  f.time((songStart+chart[0].time)*1000,true);
+  f.key(keys[chart[0].lane]);
+  assert.equal(f.get('perfect-count').textContent,'1');
+  f.time((songStart+30.5)*1000,true);
+  assert.ok(Number(f.get('miss-count').textContent)>0);
+  assert.equal(f.get('result-combo').textContent,'1');
+  f.record();
+  const empty=fixture();
+  empty.finishEmptyFixtureChart();
+  assert.equal(empty.get('result-accuracy').textContent,'0%');
+  empty.record();
+});
